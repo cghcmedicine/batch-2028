@@ -1,0 +1,1439 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Batch 2028 | Medicine Portal</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        brand: { 50: '#fff7ed', 100: '#ffedd5', 500: '#f97316', 600: '#ea580c', 700: '#c2410c', 900: '#7c2d12' }, // School Orange Accent
+                        blueaccent: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 900: '#1e3a8a' }, // School Blue Accent
+                        surface: { light: '#ffffff', dark: '#111827' },
+                        background: { light: '#f8fafc', dark: '#0f172a' }
+                    },
+                    boxShadow: {
+                        'soft': '0 4px 20px -2px rgba(0, 0, 0, 0.05)',
+                        'inner-soft': 'inset 0 2px 4px 0 rgba(0, 0, 0, 0.02)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background-color: #94a3b8; }
+        .dark ::-webkit-scrollbar-thumb { background-color: #334155; }
+        
+        .glass { background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid rgba(255, 255, 255, 0.3); }
+        .dark .glass { background: rgba(15, 23, 42, 0.7); border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+
+        .calendar-grid-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+        .calendar-cell { min-height: 120px; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .fade-in { animation: fadeIn 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .toast-enter { animation: toastSlideIn 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+        .toast-exit { animation: toastSlideOut 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+        @keyframes toastSlideIn { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes toastSlideOut { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(100%); } }
+    </style>
+</head>
+<body class="bg-background-light text-gray-800 dark:bg-background-dark dark:text-gray-100 transition-colors duration-200 overflow-hidden font-sans antialiased relative">
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        let SUBJECT_COLORS = { 'General': '#64748b' };
+        const PALETTE = ['#f97316', '#3b82f6', '#10b981', '#8b5cf6', '#ea580c', '#ec4899', '#0ea5e9', '#14b8a6', '#6366f1', '#f43f5e', '#84cc16'];
+        const TASK_CATEGORIES = ['SGD', 'Lecture', 'Activity', 'Laboratory Manual', 'Pre-Quiz', 'Post-Quiz', 'Short Quiz', 'Long Exam', 'Shifting Exam', 'Requirements'];
+        const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+        const SEMESTERS = ['1st Year - 1st Sem', '1st Year - 2nd Sem', '2nd Year - 1st Sem', '2nd Year - 2nd Sem', '3rd Year - 1st Sem', '3rd Year - 2nd Sem', '4th Year - 1st Sem', '4th Year - 2nd Sem'];
+
+        const MOTIVATIONAL_QUOTES = [
+            "“The good physician treats the disease; the great physician treats the patient who has the disease.”",
+            "Medicine is a science of uncertainty and an art of probability.",
+            "Every long journey begins with a single step. Keep going, future doctors!",
+            "Study hard today, for the well-being of your future patients depends on it.",
+            "Success is the sum of small efforts, repeated day in and day out.",
+            "Wherever the art of Medicine is loved, there is also a love of Humanity.",
+            "Push yourself, because no one else is going to do it for you.",
+            "Fatigue is temporary, but the MD is forever.",
+            "You didn't come this far to only come this far. Keep grinding.",
+            "The chapter you are learning today is going to save someone's life tomorrow."
+        ];
+
+        // --- APP STATE ---
+        const urlParams = new URLSearchParams(window.location.search);
+        const isViewOnlyMode = urlParams.get('view') === 'student';
+
+        const state = {
+            user: null, 
+            officerSubject: isViewOnlyMode ? null : 'All',
+            activeTab: 'dashboard', searchQuery: '',
+            currentDate: new Date(), calendarView: 'monthly', 
+            taskSortBy: 'deadlineAsc', linkSortBy: 'subject',
+            transYearFilter: 'All', transShiftingFilter: 'All', // New Sorter States
+            data: { 
+                tasks: [], announcements: [], links: [], classes: [], subjectsList: [], transSchedule: null, weeklyCalendarImage: null, 
+                transLinks: {}, transTopics: [],
+                settings: { portalName: 'Batch 2028' } 
+            },
+            isMobileMenuOpen: false, currentEditId: null, currentEditType: null
+        };
+
+        // --- FIREBASE INIT ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyBuF5QSXiv31oKzZvmhRIWpjrxMXFP6EOY", // Safety bypass
+            authDomain: "medicinebatch2028.firebaseapp.com",
+            projectId: "medicinebatch2028",
+            storageBucket: "medicinebatch2028.firebasestorage.app",
+            messagingSenderId: "1064583619812",
+            appId: "1:1064583619812:web:5e52f7a513df9cbe5c38f1"
+        };
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        
+        const appId = 'batch2028-med-portal';
+
+        // --- AUTHENTICATION ---
+        const initAuth = async () => {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) { 
+                console.warn("Auth fallback...");
+                try { await signInAnonymously(auth); } 
+                catch(fallbackErr) { 
+                    setupRealtimeListeners();
+                }
+            }
+        };
+
+        initAuth();
+        onAuthStateChanged(auth, (user) => { state.user = user; if (user) setupRealtimeListeners(); });
+
+        function hashString(str) {
+            let hash = 0; for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
+            return Math.abs(hash);
+        }
+
+        function setupRealtimeListeners() {
+            const basePath = `artifacts/${appId}/public/data`;
+
+            onSnapshot(doc(db, `${basePath}/settings`, 'config'), (snap) => {
+                if(snap.exists()) {
+                    state.data.settings = { portalName: snap.data().portalName || 'Batch 2028' };
+                    document.title = `${state.data.settings.portalName} | Medicine Portal`;
+                }
+                renderApp();
+            }, console.error);
+
+            onSnapshot(collection(db, `${basePath}/tasks`), (snap) => { state.data.tasks = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderApp(); }, console.error);
+            onSnapshot(collection(db, `${basePath}/announcements`), (snap) => { state.data.announcements = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderApp(); }, console.error);
+            onSnapshot(collection(db, `${basePath}/links`), (snap) => { state.data.links = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderApp(); }, console.error);
+            onSnapshot(collection(db, `${basePath}/classes`), (snap) => { state.data.classes = snap.docs.map(d => ({ id: d.id, ...d.data() })); renderApp(); }, console.error);
+            onSnapshot(collection(db, `${basePath}/subjectsList`), (snap) => { 
+                state.data.subjectsList = snap.docs.map(d => ({ id: d.id, ...d.data() })); 
+                SUBJECT_COLORS = { 'General': '#64748b' };
+                state.data.subjectsList.forEach(s => { SUBJECT_COLORS[s.name] = PALETTE[hashString(s.name) % PALETTE.length]; });
+                renderApp(); 
+            }, console.error);
+            onSnapshot(collection(db, `${basePath}/transSchedule`), (snap) => { 
+                const schedule = snap.docs.find(d => d.id === 'current');
+                state.data.transSchedule = schedule ? schedule.data() : null; 
+                renderApp(); 
+            }, console.error);
+            onSnapshot(collection(db, `${basePath}/weeklyCalendar`), (snap) => { 
+                const schedule = snap.docs.find(d => d.id === 'current');
+                state.data.weeklyCalendarImage = schedule ? schedule.data() : null; 
+                renderApp(); 
+            }, console.error);
+            
+            // New Transes Database Listeners
+            onSnapshot(doc(db, `${basePath}/transSettings`, 'links'), (snap) => {
+                if(snap.exists()) state.data.transLinks = snap.data();
+                renderApp();
+            }, console.error);
+            onSnapshot(collection(db, `${basePath}/transTopics`), (snap) => {
+                state.data.transTopics = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                renderApp();
+            }, console.error);
+        }
+
+        window.showToast = (message, type = 'success') => {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const icon = type === 'success' ? 'fa-check-circle text-green-500' : 'fa-exclamation-circle text-red-500';
+            toast.className = `bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-xl rounded-xl p-4 flex items-center gap-3 toast-enter mb-3 z-[200] relative`;
+            toast.innerHTML = `<i class="fas ${icon} text-lg"></i><span class="font-semibold text-sm text-gray-800 dark:text-white break-words flex-1">${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.replace('toast-enter', 'toast-exit');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        };
+
+        window.toggleDarkMode = () => { document.documentElement.classList.toggle('dark'); localStorage.setItem('theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light'); renderApp(); };
+        window.setTab = (tab) => { state.activeTab = tab; state.isMobileMenuOpen = false; document.getElementById('mobile-menu').classList.add('hidden'); renderApp(); };
+        window.handleSearch = (e) => { state.searchQuery = e.target.value.toLowerCase(); renderApp(); };
+        window.handleSortChange = (type, e) => { if (type === 'task') state.taskSortBy = e.target.value; else if (type === 'link') state.linkSortBy = e.target.value; renderApp(); };
+        window.handleFilterChange = (type, e) => { if(type === 'task') state.subjectFilter = e.target.value; else if(type === 'announcement') state.announcementSubjectFilter = e.target.value; renderApp(); }
+        window.setCalendarView = (view) => { state.calendarView = view; renderApp(); };
+        window.setTaskView = (view) => { state.taskView = view; renderApp(); };
+
+        // Transes Specific Filters
+        window.handleTransFilterChange = (type, e) => {
+            if (type === 'year') state.transYearFilter = e.target.value;
+            else if (type === 'shifting') state.transShiftingFilter = e.target.value;
+            renderApp();
+        };
+
+        window.copyViewLink = () => {
+            const viewLink = window.location.origin + window.location.pathname + '?view=student';
+            const tempInput = document.createElement('input'); tempInput.value = viewLink; document.body.appendChild(tempInput);
+            tempInput.select(); document.execCommand('copy'); document.body.removeChild(tempInput);
+            showToast('Student View Link copied to clipboard!');
+        };
+
+        window.shareContent = (type, id) => {
+            let text = "";
+            if (type === 'task') {
+                const t = state.data.tasks.find(x => x.id === id);
+                if(!t) return;
+                text = `📚 Task: ${t.title}\nSubject: [${t.category}] ${t.subject}\nDeadline: ${new Date(t.deadline).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})}\nNotes: ${t.remarks || 'None'}`;
+            } else if (type === 'announcement') {
+                const a = state.data.announcements.find(x => x.id === id);
+                if(!a) return;
+                const dDate = new Date(a.announcedAt || a.createdAt).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+                text = `📢 ${a.title}\nSubject: ${a.subject} | Announced: ${dDate}\n\n${a.body}\n${a.link ? '\nLinks: '+a.link : ''}`;
+            }
+            const tempInput = document.createElement('textarea'); tempInput.value = text; document.body.appendChild(tempInput);
+            tempInput.select(); document.execCommand('copy'); document.body.removeChild(tempInput);
+            showToast("Copied to clipboard! Ready to share.");
+        };
+
+        function filterData(array) {
+            if (!state.searchQuery) return array;
+            return array.filter(item => JSON.stringify(item).toLowerCase().includes(state.searchQuery));
+        }
+
+        function getSubjectColor(subject) { return SUBJECT_COLORS[subject] || SUBJECT_COLORS['General']; }
+        function getSubjectBadge(subject) {
+            const color = getSubjectColor(subject);
+            return `<span class="px-2.5 py-1 text-[10px] uppercase tracking-wider rounded font-bold border border-opacity-20 shadow-sm shrink-0 whitespace-nowrap break-words" style="color: ${color}; background-color: ${color}15; border-color: ${color}30">${subject}</span>`;
+        }
+
+        window.saveGeneric = async (e, collectionName) => {
+            e.preventDefault(); const form = e.target; const formData = new FormData(form);
+            const payload = Object.fromEntries(formData.entries());
+            if(payload.isUrgent !== undefined) payload.isUrgent = payload.isUrgent === 'on'; 
+            if(collectionName === 'announcements' && !formData.has('isUrgent')) payload.isUrgent = false;
+
+            payload.updatedAt = new Date().toISOString();
+
+            try {
+                if(state.currentEditId) {
+                    await updateDoc(doc(db, `artifacts/${appId}/public/data/${collectionName}`, state.currentEditId), payload);
+                    showToast(`${collectionName.replace(/sList|es$|s$/, '')} updated successfully!`);
+                } else { 
+                    payload.createdAt = new Date().toISOString(); 
+                    await addDoc(collection(db, `artifacts/${appId}/public/data/${collectionName}`), payload); 
+                    showToast(`${collectionName.replace(/sList|es$|s$/, '')} created successfully!`);
+                }
+                closeModal(form.closest('.fixed').id); form.reset();
+            } catch(err) { showToast(`Error saving item.`, 'error'); console.error(err); }
+        };
+
+        window.saveSettings = async (e) => {
+            e.preventDefault(); const form = e.target;
+            try {
+                await setDoc(doc(db, `artifacts/${appId}/public/data/settings`, 'config'), { portalName: form.portalName.value }, { merge: true });
+                closeModal('settingsModal'); showToast("Portal name updated globally!");
+            } catch(err) { showToast("Failed to update settings.", "error"); }
+        }
+        
+        window.saveTransLinks = async (e) => {
+            e.preventDefault(); const form = e.target;
+            const payload = {
+                samplexAssignments: form.samplexAssignments.value,
+                samplexPenalty: form.samplexPenalty.value,
+                transTracker: form.transTracker.value,
+                updatedAt: new Date().toISOString()
+            };
+            try {
+                await setDoc(doc(db, `artifacts/${appId}/public/data/transSettings`, 'links'), payload);
+                showToast("Trans Links updated successfully!");
+                closeModal('transLinksModal');
+            } catch(err) { showToast("Error updating links.", "error"); }
+        };
+
+        let pendingDeleteData = null;
+        window.requestDelete = (colName, id) => {
+            pendingDeleteData = {colName, id};
+            document.getElementById('confirmModal').classList.remove('hidden');
+            document.getElementById('confirmModal').classList.add('flex');
+        };
+
+        window.confirmDelete = async () => {
+            if(!pendingDeleteData) return;
+            try { 
+                await deleteDoc(doc(db, `artifacts/${appId}/public/data/${pendingDeleteData.colName}`, pendingDeleteData.id)); 
+                showToast("Item deleted successfully.");
+            } catch(err) { showToast("Error deleting item.", 'error'); }
+            closeModal('confirmModal');
+            pendingDeleteData = null;
+        };
+
+        window.uploadTransImage = (event) => {
+            const file = event.target.files[0]; if(!file) return;
+            const reader = new FileReader(); reader.readAsDataURL(file);
+            reader.onload = e => {
+                const img = new Image(); img.src = e.target.result;
+                img.onload = async () => {
+                    const canvas = document.createElement('canvas'); const MAX_WIDTH = 1200;
+                    const scale = img.width > MAX_WIDTH ? MAX_WIDTH / img.width : 1;
+                    canvas.width = img.width * scale; canvas.height = img.height * scale;
+                    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                    const base64Img = canvas.toDataURL('image/jpeg', 0.6); 
+                    try {
+                        await setDoc(doc(db, `artifacts/${appId}/public/data/transSchedule`, 'current'), { imageData: base64Img, updatedAt: new Date().toISOString(), updatedBy: "Officer" });
+                        showToast("Trans Schedule image uploaded!");
+                    } catch(err) { showToast("Error uploading image.", 'error'); }
+                }
+            }
+        };
+
+        window.uploadWeeklyImage = (event) => {
+            const file = event.target.files[0]; if(!file) return;
+            const reader = new FileReader(); reader.readAsDataURL(file);
+            reader.onload = e => {
+                const img = new Image(); img.src = e.target.result;
+                img.onload = async () => {
+                    const canvas = document.createElement('canvas'); const MAX_WIDTH = 1200;
+                    const scale = img.width > MAX_WIDTH ? MAX_WIDTH / img.width : 1;
+                    canvas.width = img.width * scale; canvas.height = img.height * scale;
+                    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                    const base64Img = canvas.toDataURL('image/jpeg', 0.6); 
+                    try {
+                        await setDoc(doc(db, `artifacts/${appId}/public/data/weeklyCalendar`, 'current'), { imageData: base64Img, updatedAt: new Date().toISOString(), updatedBy: state.officerSubject || "Officer" });
+                        showToast("Weekly Calendar Image uploaded!");
+                    } catch(err) { showToast("Error uploading image.", 'error'); }
+                }
+            }
+        };
+
+        function renderApp() {
+            const root = document.getElementById('main-content');
+            
+            const pName = state.data.settings?.portalName || 'Batch 2028';
+            document.getElementById('sidebar-portal-name').innerText = pName;
+            document.getElementById('mobile-portal-name').innerText = pName;
+            
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                const isActive = btn.dataset.tab === state.activeTab;
+                btn.className = `nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${isActive ? 'bg-brand-50 text-brand-600 shadow-inner-soft dark:bg-brand-900/20 dark:text-brand-400' : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800'}`;
+            });
+
+            let adminHtml = '';
+            if (state.officerSubject) {
+                adminHtml = `<div class="bg-brand-50 border border-brand-100 text-brand-700 text-[11px] font-bold px-3 py-2 rounded-lg dark:bg-brand-900/30 dark:border-brand-800 dark:text-brand-300 flex items-center justify-between shadow-sm min-w-0"><span class="flex items-center min-w-0 truncate"><i class="fas fa-user-shield mr-2 shrink-0"></i> <span class="truncate">${state.officerSubject === 'All' ? 'Super Admin' : state.officerSubject + ' Admin'}</span></span>`;
+                if(state.officerSubject === 'All') adminHtml += `<button onclick="openFormModal('settingsModal')" class="hover:text-brand-900 dark:hover:text-brand-100 shrink-0 ml-2"><i class="fas fa-cog"></i></button>`;
+                adminHtml += `</div>`;
+            } else {
+                adminHtml = `<div class="bg-gray-100 border border-gray-200 text-gray-500 text-[11px] font-bold px-3 py-2 rounded-lg dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400 flex items-center justify-center uppercase tracking-wider shadow-inner-soft"><i class="fas fa-eye mr-2"></i> Student View</div>`;
+            }
+            document.getElementById('admin-status').innerHTML = adminHtml;
+
+            let html = '';
+            switch(state.activeTab) {
+                case 'dashboard': html = renderDashboard(); break;
+                case 'calendar': html = renderCalendar(); break;
+                case 'tasks': html = renderTasks(); break;
+                case 'announcements': html = renderAnnouncements(); break;
+                case 'transes': html = renderTransSchedule(); break;
+                case 'resources': html = renderResources(); break;
+                case 'academics': html = renderAcademics(); break;
+            }
+            root.innerHTML = html;
+        }
+
+        function renderDashboard() {
+            const now = new Date();
+            const upcomingTasks = filterData([...state.data.tasks]).filter(t => new Date(t.deadline) >= now && new Date(t.deadline) <= new Date(now.getTime() + (48 * 60 * 60 * 1000))).sort((a,b) => new Date(a.deadline) - new Date(b.deadline));
+            const urgentAnnouncements = filterData(state.data.announcements).filter(a => a.isUrgent).sort((a,b) => new Date(b.announcedAt || b.createdAt) - new Date(a.announcedAt || a.createdAt));
+            const dailyQuote = MOTIVATIONAL_QUOTES[Math.floor((now - new Date(now.getFullYear(), 0, 0)) / (1000 * 60 * 60 * 24)) % MOTIVATIONAL_QUOTES.length];
+            const pName = state.data.settings?.portalName || 'Batch 2028';
+
+            return `
+                <div class="space-y-6 fade-in max-w-7xl mx-auto pb-10">
+                    <div class="relative overflow-hidden bg-gradient-to-r from-brand-600 to-blueaccent-700 rounded-3xl p-8 shadow-xl text-white">
+                        <div class="absolute top-0 right-0 -mt-10 -mr-10 text-white opacity-10 pointer-events-none">
+                            <i class="fas fa-heartbeat text-[250px] transform rotate-12"></i>
+                        </div>
+                        <div class="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                            <div class="min-w-0 flex-1">
+                                <div class="inline-flex items-center gap-2 px-3 py-1 bg-white/20 backdrop-blur-md rounded-full text-xs font-bold uppercase tracking-wider mb-4 border border-white/10 shadow-sm shrink-0">
+                                    <span class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span> ${pName} Portal
+                                </div>
+                                <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight mb-2 break-words leading-tight">Welcome back, Doctor.</h1>
+                                <p class="text-brand-100 font-medium text-lg">${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+                            </div>
+                            <div class="md:max-w-md bg-white/10 backdrop-blur-md rounded-2xl p-5 border border-white/20 shadow-inner shrink-0">
+                                <i class="fas fa-quote-left text-brand-200/50 text-xl mb-2 block"></i>
+                                <p class="text-sm text-white font-medium italic leading-relaxed drop-shadow-sm break-words">"${dailyQuote}"</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                        <div class="xl:col-span-2 space-y-6 min-w-0">
+                            <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 md:p-8 shadow-soft border border-gray-100 dark:border-gray-800 h-full flex flex-col min-w-0">
+                                <div class="flex items-center justify-between mb-6 pb-4 border-b border-gray-100 dark:border-gray-800 min-w-0">
+                                    <h2 class="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-3 min-w-0">
+                                        <div class="w-10 h-10 rounded-full bg-brand-50 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+                                            <i class="fas fa-clock text-lg"></i>
+                                        </div> 
+                                        <span class="truncate">Next 48 Hours</span>
+                                    </h2>
+                                    <button onclick="setTab('tasks')" class="text-sm font-bold text-brand-600 dark:text-brand-400 hover:text-brand-700 transition-colors flex items-center gap-1 shrink-0">View All <i class="fas fa-arrow-right"></i></button>
+                                </div>
+                                
+                                <div class="flex-1 min-w-0">
+                                    ${upcomingTasks.length === 0 ? 
+                                        `<div class="text-center py-16 flex flex-col items-center justify-center h-full">
+                                            <div class="w-20 h-20 bg-gray-50 dark:bg-gray-800 rounded-full flex items-center justify-center mb-5 text-4xl text-gray-300 dark:text-gray-600"><i class="fas fa-mug-hot"></i></div>
+                                            <h3 class="text-xl font-bold text-gray-900 dark:text-white mb-2">Clear skies ahead!</h3>
+                                            <p class="text-gray-500 dark:text-gray-400 font-medium break-words">No immediate deadlines to worry about.</p>
+                                        </div>` : 
+                                        `<div class="space-y-3 min-w-0">
+                                            ${upcomingTasks.map(t => {
+                                                const c = getSubjectColor(t.subject);
+                                                return `
+                                                <div class="relative p-5 bg-white dark:bg-surface-dark rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm hover:shadow-md transition-all flex flex-col sm:flex-row gap-4 sm:items-center overflow-hidden group min-w-0">
+                                                    <div class="absolute left-0 top-0 bottom-0 w-1.5 transition-all group-hover:w-2 shrink-0" style="background-color: ${c}"></div>
+                                                    
+                                                    <div class="flex flex-col shrink-0 sm:w-32 pl-2">
+                                                        <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">${new Date(t.deadline).toLocaleDateString([], {month: 'short', day: 'numeric'})}</span>
+                                                        <span class="text-base font-extrabold text-gray-900 dark:text-white leading-tight mt-0.5">${new Date(t.deadline).toLocaleTimeString([], {hour: 'numeric', minute:'2-digit'})}</span>
+                                                    </div>
+                                                    
+                                                    <div class="hidden sm:block w-px h-10 bg-gray-100 dark:bg-gray-800 mx-2 shrink-0"></div>
+                                                    
+                                                    <div class="flex-1 min-w-0">
+                                                        <h3 class="text-base font-bold text-gray-900 dark:text-white mb-1.5 group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors break-words" title="${t.title}">${t.title}</h3>
+                                                        <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                                            ${getSubjectBadge(t.subject)}
+                                                            <span class="text-[10px] font-bold text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded uppercase tracking-wide shrink-0 break-words">${t.category}</span>
+                                                        </div>
+                                                    </div>
+                                                </div>`
+                                            }).join('')}
+                                        </div>`
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                        <div class="space-y-6 min-w-0">
+                            <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 md:p-8 shadow-soft border border-red-100 dark:border-red-900/30 h-full relative overflow-hidden flex flex-col min-w-0">
+                                <div class="absolute top-0 left-0 w-full h-1.5 bg-red-500"></div>
+                                <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-6 flex items-center gap-3 min-w-0">
+                                    <div class="w-10 h-10 rounded-full bg-red-50 dark:bg-red-900/20 text-red-500 flex items-center justify-center shrink-0">
+                                        <i class="fas fa-exclamation-circle text-lg"></i>
+                                    </div> 
+                                    <span class="truncate">Urgent Updates</span>
+                                </h2>
+                                
+                                <div class="flex-1 min-w-0">
+                                    ${urgentAnnouncements.length === 0 ? 
+                                        `<div class="text-center py-12 flex flex-col items-center justify-center h-full min-w-0">
+                                            <div class="text-5xl text-gray-200 dark:text-gray-700 mb-4 shrink-0"><i class="far fa-bell-slash"></i></div>
+                                            <p class="text-gray-400 font-medium text-lg break-words">No critical alerts.</p>
+                                        </div>` :
+                                        `<div class="space-y-4 min-w-0">
+                                            ${urgentAnnouncements.map(a => {
+                                                const linksArray = a.link ? a.link.split(/[\s,\n]+/).filter(l => l.trim().length > 0) : [];
+                                                return `
+                                                <div class="bg-red-50/50 dark:bg-red-900/10 p-5 rounded-2xl border border-red-100 dark:border-red-900/30 min-w-0 transition-all hover:bg-red-50 dark:hover:bg-red-900/20">
+                                                    <div class="flex justify-between items-start mb-3 gap-2 min-w-0">
+                                                        <div class="flex flex-wrap gap-2 min-w-0">${getSubjectBadge(a.subject)}</div>
+                                                        <span class="text-[10px] font-bold text-red-400 dark:text-red-500 shrink-0 bg-white dark:bg-surface-dark px-2.5 py-1 rounded-md shadow-sm border border-red-100 dark:border-red-900/50">
+                                                            ${new Date(a.announcedAt || a.createdAt).toLocaleDateString([], {month:'short', day:'numeric'})}
+                                                        </span>
+                                                    </div>
+                                                    <h3 class="font-bold text-sm mb-2 text-gray-900 dark:text-white break-words leading-tight">${a.title}</h3>
+                                                    <p class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words leading-relaxed">${a.body}</p>
+                                                    ${linksArray.length > 0 ? 
+                                                        `<div class="flex flex-wrap gap-2 mt-3 pt-3 border-t border-red-200/50 dark:border-red-800/50 min-w-0">
+                                                            ${linksArray.map(l => `<a href="${l}" target="_blank" class="text-xs font-bold text-red-600 dark:text-red-400 hover:underline break-all block flex items-center min-w-0"><i class="fas fa-external-link-alt mr-1.5 shrink-0"></i><span class="truncate">Link</span></a>`).join('')}
+                                                        </div>` 
+                                                        : ''}
+                                                </div>`
+                                            }).join('')}
+                                        </div>`
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        window.changeDate = (delta) => {
+            if (state.calendarView === 'monthly') state.currentDate.setMonth(state.currentDate.getMonth() + delta);
+            else if (state.calendarView === 'weekly') state.currentDate.setDate(state.currentDate.getDate() + (delta * 7));
+            else if (state.calendarView === 'daily') state.currentDate.setDate(state.currentDate.getDate() + delta);
+            renderApp(); 
+        }
+
+        function renderCalendar() {
+            const year = state.currentDate.getFullYear(); const month = state.currentDate.getMonth(); const date = state.currentDate.getDate();
+            const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+            
+            let calendarBody = ''; let dateLabel = '';
+
+            const allTasks = filterData([...state.data.tasks]);
+            const allClasses = filterData([...state.data.classes]);
+
+            if (state.calendarView === 'monthly') {
+                dateLabel = `${monthNames[month]} ${year}`;
+                const firstDay = new Date(year, month, 1).getDay(); const daysInMonth = new Date(year, month + 1, 0).getDate();
+                let daysHtml = '';
+                for (let i = 0; i < firstDay; i++) daysHtml += `<div class="p-2 border border-gray-100 dark:border-gray-800/50 opacity-30"></div>`;
+                for (let day = 1; day <= daysInMonth; day++) {
+                    const dStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                    const dayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(year, month, day).getDay()];
+                    
+                    const dTasks = allTasks.filter(t => t.deadline && t.deadline.startsWith(dStr)).map(t => ({
+                        type: 'task', time: t.deadline.split('T')[1].substring(0,5), data: t
+                    }));
+                    
+                    const dClasses = allClasses.filter(c => c.day === dayName).filter(c => {
+                        return (!c.validFrom || dStr >= c.validFrom) && (!c.validUntil || dStr <= c.validUntil);
+                    }).map(c => ({
+                        type: 'class', time: c.startTime, data: c
+                    }));
+
+                    const combinedEvents = [...dTasks, ...dClasses].sort((a,b) => a.time.localeCompare(b.time));
+                    const isToday = new Date().toDateString() === new Date(year, month, day).toDateString();
+                    
+                    daysHtml += `<div class="calendar-cell p-2 border ${isToday ? 'bg-brand-50/50 dark:bg-brand-900/10 border-brand-200 dark:border-brand-800/50' : 'bg-white dark:bg-surface-dark border-gray-100 dark:border-gray-800'} relative flex flex-col min-w-0">
+                        <div class="text-sm mb-1 flex justify-end"><span class="${isToday ? 'bg-brand-600 text-white w-6 h-6 rounded-full flex items-center justify-center font-bold' : 'text-gray-500 font-semibold'}">${day}</span></div>
+                        <div class="flex-1 space-y-1 overflow-y-auto hide-scrollbar min-w-0">
+                            ${combinedEvents.map(ev => {
+                                const c = getSubjectColor(ev.data.subject);
+                                if(ev.type === 'task') {
+                                    return `<div class="text-[10px] px-1.5 py-1 rounded border font-medium mb-1 break-words min-w-0 leading-tight" style="background-color: ${c}15; color: ${c}; border-color: ${c}30" title="${ev.data.title}">
+                                        <span class="font-bold block">${new Date(ev.data.deadline).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}</span>
+                                        <span class="opacity-90">[${ev.data.category}] ${ev.data.subject}</span>
+                                    </div>`;
+                                } else {
+                                    return `<div class="text-[10px] px-1.5 py-1 rounded border border-dashed font-medium mb-1 break-words min-w-0 leading-tight" style="background-color: ${c}10; color: ${c}; border-color: ${c}50" title="Class: ${ev.data.subject}">
+                                        <span class="font-bold block">${ev.data.startTime}</span>
+                                        <span class="opacity-90">Class: ${ev.data.subject}</span>
+                                    </div>`;
+                                }
+                            }).join('')}
+                        </div>
+                    </div>`;
+                }
+                calendarBody = `<div class="grid grid-cols-7 bg-gray-50/80 dark:bg-gray-800/30 border-b border-gray-100 dark:border-gray-800">
+                    ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="py-3 text-center text-xs font-bold text-gray-500 uppercase">${d}</div>`).join('')}
+                </div><div class="calendar-grid-month flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900/20">${daysHtml}</div>`;
+            } 
+            else if (state.calendarView === 'weekly') {
+                const curr = new Date(state.currentDate); const first = curr.getDate() - curr.getDay();
+                const startOfWeek = new Date(curr.setDate(first)); const endOfWeek = new Date(curr.setDate(first + 6));
+                dateLabel = `${monthNames[startOfWeek.getMonth()]} ${startOfWeek.getDate()} - ${startOfWeek.getMonth() !== endOfWeek.getMonth() ? monthNames[endOfWeek.getMonth()] : ''} ${endOfWeek.getDate()}, ${year}`;
+
+                let weekHtml = '';
+                for(let i=0; i<7; i++) {
+                    const dayDate = new Date(startOfWeek); dayDate.setDate(startOfWeek.getDate() + i);
+                    const dStr = `${dayDate.getFullYear()}-${String(dayDate.getMonth() + 1).padStart(2, '0')}-${String(dayDate.getDate()).padStart(2, '0')}`;
+                    const isToday = new Date().toDateString() === dayDate.toDateString();
+                    const dayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i];
+
+                    const dayEvents = [];
+                    allTasks.filter(t => t.deadline && t.deadline.startsWith(dStr)).forEach(t => dayEvents.push({ type: 'task', time: t.deadline.split('T')[1].substring(0,5), data: t }));
+                    allClasses.filter(c => c.day === dayName).forEach(c => {
+                        const isValid = (!c.validFrom || dStr >= c.validFrom) && (!c.validUntil || dStr <= c.validUntil);
+                        if(isValid) dayEvents.push({ type: 'class', time: c.startTime, data: c });
+                    });
+                    dayEvents.sort((a,b) => a.time.localeCompare(b.time));
+
+                    weekHtml += `<div class="flex flex-col md:flex-row border-b last:border-b-0 border-gray-100 dark:border-gray-800 bg-white dark:bg-surface-dark min-w-0">
+                        <div class="md:w-36 p-4 md:border-r border-gray-100 dark:border-gray-800 flex flex-row md:flex-col items-center md:items-start justify-between md:justify-start ${isToday ? 'bg-brand-50/50 dark:bg-brand-900/10' : ''} shrink-0">
+                            <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">${dayName}</span>
+                            <span class="text-2xl md:text-3xl font-extrabold ${isToday?'text-brand-600 dark:text-brand-400':'text-gray-900 dark:text-white'}">${dayDate.getDate()}</span>
+                        </div>
+                        <div class="flex-1 p-4 min-w-0">
+                            ${dayEvents.length === 0 ? `<div class="text-sm text-gray-400 italic py-2 break-words">No schedule for this day.</div>` : `
+                            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 min-w-0">
+                                ${dayEvents.map(ev => {
+                                    const c = getSubjectColor(ev.data.subject);
+                                    if(ev.type === 'task') {
+                                        return `<div class="p-3 rounded-2xl border flex flex-col gap-1.5 min-w-0 shadow-sm overflow-hidden" style="background-color: ${c}05; border-color: ${c}30; border-left-width: 4px; border-left-color: ${c}">
+                                            <div class="flex justify-between items-start gap-2 min-w-0">
+                                                <span class="text-[10px] font-bold px-2 py-0.5 rounded text-white shrink-0 truncate max-w-[120px]" style="background-color: ${c}">${ev.data.category}</span>
+                                                <span class="text-xs font-bold text-gray-500 whitespace-nowrap shrink-0"><i class="far fa-clock"></i> ${new Date(ev.data.deadline).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}</span>
+                                            </div>
+                                            <span class="font-bold text-gray-900 dark:text-white text-sm break-words leading-tight block min-w-0">${ev.data.title}</span>
+                                            <span class="text-xs font-bold break-words block min-w-0" style="color: ${c}">${ev.data.subject}</span>
+                                            ${ev.data.remarks ? `<p class="text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap mt-1 border-t border-gray-200/40 dark:border-gray-700/40 pt-1 break-words">${ev.data.remarks}</p>` : ''}
+                                        </div>`;
+                                    } else {
+                                        return `<div class="p-3 rounded-2xl border border-dashed flex flex-col gap-1.5 min-w-0 shadow-sm overflow-hidden" style="background-color: ${c}05; border-color: ${c}50;">
+                                            <div class="flex justify-between items-start gap-2 min-w-0">
+                                                <span class="text-[10px] font-bold px-2 py-0.5 rounded uppercase shrink-0 truncate max-w-[120px]" style="color: ${c}; background-color: ${c}15">${ev.data.subject}</span>
+                                                <span class="text-xs font-bold text-gray-500 whitespace-nowrap shrink-0"><i class="far fa-clock"></i> ${ev.data.startTime}</span>
+                                            </div>
+                                            <span class="font-bold text-gray-900 dark:text-white text-sm break-words block min-w-0"><i class="fas fa-university text-gray-400 text-xs mr-1"></i> Class / Lecture</span>
+                                            <div class="text-xs text-gray-500 flex justify-between mt-auto pt-1 gap-2 min-w-0"><span class="truncate"><i class="fas fa-map-marker-alt"></i> ${ev.data.room}</span><span class="truncate"><i class="fas fa-user"></i> ${ev.data.professor||'TBA'}</span></div>
+                                        </div>`;
+                                    }
+                                }).join('')}
+                            </div>`}
+                        </div>
+                    </div>`;
+                }
+                calendarBody = `<div class="flex flex-col flex-1 overflow-y-auto">${weekHtml}</div>`;
+            }
+            else if (state.calendarView === 'daily') {
+                dateLabel = `${monthNames[month]} ${date}, ${year}`;
+                const dStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
+                const dayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][state.currentDate.getDay()];
+                
+                const dayEvents = [];
+                allTasks.filter(t => t.deadline && t.deadline.startsWith(dStr)).forEach(t => dayEvents.push({ type: 'task', time: t.deadline.split('T')[1].substring(0,5), data: t }));
+                allClasses.filter(c => c.day === dayName).forEach(c => {
+                    const isValid = (!c.validFrom || dStr >= c.validFrom) && (!c.validUntil || dStr <= c.validUntil);
+                    if(isValid) dayEvents.push({ type: 'class', time: c.startTime, data: c });
+                });
+                dayEvents.sort((a,b) => a.time.localeCompare(b.time));
+
+                calendarBody = `<div class="flex-1 overflow-y-auto bg-white dark:bg-surface-dark p-4 md:p-8">
+                    ${dayEvents.length === 0 ? `<div class="text-center py-20 text-gray-400 font-medium text-lg break-words">No events scheduled today.</div>` : 
+                        `<div class="max-w-4xl mx-auto space-y-4 min-w-0">
+                            ${dayEvents.map(ev => {
+                                const c = getSubjectColor(ev.data.subject);
+                                if(ev.type === 'task') {
+                                    return `<div class="p-5 rounded-2xl border shadow-sm flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between min-w-0" style="border-left-width: 5px; border-left-color: ${c}; background-color: ${c}05">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex flex-wrap items-center gap-2 mb-2 min-w-0">
+                                                <span class="text-[10px] font-bold px-2 py-0.5 rounded text-white shrink-0 break-words" style="background-color: ${c}">${ev.data.category}</span>
+                                                <span class="text-xs font-bold break-words" style="color: ${c}">${ev.data.subject}</span>
+                                            </div>
+                                            <h3 class="text-lg font-bold text-gray-900 dark:text-white break-words mb-1 leading-tight">${ev.data.title}</h3>
+                                            ${ev.data.remarks ? `<div class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words mt-2 bg-white/60 dark:bg-gray-900/40 p-3 rounded-xl border border-gray-100 dark:border-gray-800">${ev.data.remarks}</div>` : ''}
+                                        </div>
+                                        <div class="text-sm font-extrabold text-gray-800 dark:text-gray-200 shrink-0 bg-white dark:bg-gray-800 px-4 py-2 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm whitespace-nowrap"><i class="far fa-clock mr-1.5 text-brand-500"></i> ${new Date(ev.data.deadline).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}</div>
+                                    </div>`;
+                                } else {
+                                    return `<div class="p-5 rounded-2xl border border-dashed shadow-sm flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between min-w-0" style="background-color: ${c}05; border-color: ${c}40">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center gap-2 mb-2 min-w-0"><span class="text-[10px] font-bold px-2 py-0.5 rounded uppercase shrink-0 break-words" style="color: ${c}; background-color: ${c}15">${ev.data.subject}</span></div>
+                                            <h3 class="text-base font-bold text-gray-900 dark:text-white break-words"><i class="fas fa-university text-gray-400 mr-2"></i> Class / Lecture</h3>
+                                            <p class="text-xs text-gray-500 mt-1 break-words"><i class="fas fa-map-marker-alt mr-1"></i> ${ev.data.room} &bull; <i class="fas fa-user ml-2 mr-1"></i> ${ev.data.professor || 'TBA'}</p>
+                                        </div>
+                                        <div class="text-sm font-extrabold text-gray-800 dark:text-gray-200 shrink-0 bg-white dark:bg-gray-800 px-4 py-2 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm whitespace-nowrap"><i class="far fa-clock mr-1.5 text-brand-500"></i> ${ev.data.startTime} - ${ev.data.endTime}</div>
+                                    </div>`;
+                                }
+                            }).join('')}
+                        </div>`
+                    }
+                </div>`;
+            }
+            else if (state.calendarView === 'image') {
+                dateLabel = `Weekly Layout`;
+                const sched = state.data.weeklyCalendarImage;
+                calendarBody = `<div class="flex-1 overflow-y-auto bg-white dark:bg-surface-dark p-4 md:p-8 flex flex-col items-center">
+                    <div class="w-full max-w-5xl flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+                        <div class="min-w-0">
+                            <h3 class="font-bold text-lg text-gray-800 dark:text-white break-words">Uploaded Schedule</h3>
+                            <p class="text-xs text-gray-500 break-words">Static image reference for the week</p>
+                        </div>
+                        ${state.officerSubject ? `
+                            <div class="flex gap-2 shrink-0">
+                                ${sched && sched.imageData ? `<button onclick="requestDelete('weeklyCalendar', 'current')" class="px-3 py-2 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-lg text-sm font-bold transition-colors border border-red-100 dark:border-red-800"><i class="fas fa-trash-alt"></i></button>` : ''}
+                                <label class="cursor-pointer px-4 py-2 bg-brand-600 text-white hover:bg-brand-700 rounded-lg text-sm font-bold transition-colors shadow-sm"><i class="fas fa-upload mr-1"></i> Upload <input type="file" accept="image/*" class="hidden" onchange="uploadWeeklyImage(event)"></label>
+                            </div>
+                        ` : ''}
+                    </div>
+                    ${sched && sched.imageData ? `
+                        <div class="w-full text-center">
+                            <div class="mb-4 flex flex-wrap justify-center text-xs text-gray-500 font-bold bg-gray-50 dark:bg-gray-800 py-2 px-4 rounded-lg gap-4 border border-gray-100 dark:border-gray-700"><span><i class="far fa-clock mr-1"></i> Updated: ${new Date(sched.updatedAt).toLocaleString()}</span><span>By: ${sched.updatedBy || 'Officer'}</span></div>
+                            <img src="${sched.imageData}" alt="Weekly Calendar" class="max-w-full h-auto rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 mx-auto">
+                        </div>
+                    ` : `
+                        <div class="text-center py-20 text-gray-400 mt-10"><i class="fas fa-image text-6xl mb-4 opacity-30 block"></i><span class="font-medium text-lg break-words">No image uploaded.</span></div>
+                    `}
+                </div>`;
+            }
+
+            return `<div class="flex flex-col h-full fade-in max-w-7xl mx-auto pb-6">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4 min-w-0">
+                    <h2 class="text-2xl font-bold text-gray-900 dark:text-white shrink-0">Calendar</h2>
+                    <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto min-w-0">
+                        <div class="flex bg-gray-100 dark:bg-gray-800 p-1 rounded-xl w-full sm:w-auto justify-center min-w-0 shrink-0 overflow-x-auto hide-scrollbar">
+                            <button onclick="setCalendarView('monthly')" class="flex-1 sm:flex-none px-3 py-2 text-sm font-semibold rounded-lg ${state.calendarView==='monthly'?'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white':'text-gray-500'} transition-all whitespace-nowrap">Month</button>
+                            <button onclick="setCalendarView('weekly')" class="flex-1 sm:flex-none px-3 py-2 text-sm font-semibold rounded-lg ${state.calendarView==='weekly'?'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white':'text-gray-500'} transition-all whitespace-nowrap">Week</button>
+                            <button onclick="setCalendarView('daily')" class="flex-1 sm:flex-none px-3 py-2 text-sm font-semibold rounded-lg ${state.calendarView==='daily'?'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white':'text-gray-500'} transition-all whitespace-nowrap">Day</button>
+                            <button onclick="setCalendarView('image')" class="flex-1 sm:flex-none px-3 py-2 text-sm font-semibold rounded-lg ${state.calendarView==='image'?'bg-white dark:bg-gray-700 shadow-sm text-gray-900 dark:text-white':'text-gray-500'} transition-all whitespace-nowrap">Image</button>
+                        </div>
+                        <div class="flex items-center justify-between w-full sm:w-auto bg-white dark:bg-surface-dark rounded-xl shadow-soft border border-gray-200 dark:border-gray-700 p-1.5 shrink-0">
+                            <button onclick="changeDate(-1)" class="p-2 px-3 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"><i class="fas fa-chevron-left text-gray-500"></i></button>
+                            <span class="font-bold min-w-[150px] text-center text-sm md:text-base text-gray-800 dark:text-gray-200 break-words">${dateLabel}</span>
+                            <button onclick="changeDate(1)" class="p-2 px-3 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"><i class="fas fa-chevron-right text-gray-500"></i></button>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white dark:bg-surface-dark rounded-3xl shadow-soft border border-gray-100 dark:border-gray-800 flex-1 overflow-hidden flex flex-col min-w-0">${calendarBody}</div>
+            </div>`;
+        }
+
+        function renderTasks() {
+            let tasks = filterData([...state.data.tasks]);
+            const now = new Date();
+            const currentView = state.taskView || 'active';
+            
+            if (state.subjectFilter && state.subjectFilter !== 'All') {
+                tasks = tasks.filter(t => t.subject === state.subjectFilter);
+            }
+
+            tasks = tasks.filter(t => {
+                const isPast = new Date(t.deadline) < now;
+                return currentView === 'active' ? !isPast : isPast;
+            });
+
+            if(state.taskSortBy === 'deadlineAsc') tasks.sort((a,b) => new Date(a.deadline) - new Date(b.deadline));
+            else if(state.taskSortBy === 'deadlineDesc') tasks.sort((a,b) => new Date(b.deadline) - new Date(a.deadline));
+            else if(state.taskSortBy === 'subject') tasks.sort((a,b) => a.subject.localeCompare(b.subject));
+            else if(state.taskSortBy === 'category') tasks.sort((a,b) => a.category.localeCompare(b.category));
+
+            const activeSubjects = [...new Set(state.data.tasks.map(t => t.subject))].sort();
+
+            return `<div class="fade-in max-w-7xl mx-auto pb-10">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 min-w-0">
+                    <div class="shrink-0 min-w-0">
+                        <h2 class="text-2xl font-bold text-gray-900 dark:text-white break-words">Task Tracker</h2>
+                        <div class="flex bg-gray-100 dark:bg-gray-800 p-1 rounded-xl w-fit mt-3 shadow-inner-soft shrink-0">
+                            <button onclick="setTaskView('active')" class="px-5 py-1.5 text-sm font-semibold rounded-lg transition-all ${currentView==='active'?'bg-white dark:bg-surface-dark shadow-sm text-gray-900 dark:text-white':'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}">Active</button>
+                            <button onclick="setTaskView('archive')" class="px-5 py-1.5 text-sm font-semibold rounded-lg transition-all ${currentView==='archive'?'bg-white dark:bg-surface-dark shadow-sm text-gray-900 dark:text-white':'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}">Archive</button>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-3 w-full md:w-auto mt-2 md:mt-0 min-w-0 shrink-0">
+                        <select onchange="handleFilterChange('task', event)" class="px-4 py-2.5 bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-semibold shadow-sm outline-none flex-1 md:flex-none">
+                            <option value="All">All Subjects Filter</option>
+                            ${activeSubjects.map(s => `<option value="${s}" ${state.subjectFilter === s ? 'selected' : ''}>${s}</option>`).join('')}
+                        </select>
+                        <select onchange="handleSortChange('task', event)" class="px-4 py-2.5 bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-semibold shadow-sm outline-none flex-1 md:flex-none">
+                            <option value="deadlineAsc" ${state.taskSortBy==='deadlineAsc'?'selected':''}>Sort: Earliest First</option>
+                            <option value="deadlineDesc" ${state.taskSortBy==='deadlineDesc'?'selected':''}>Sort: Latest First</option>
+                            <option value="subject" ${state.taskSortBy==='subject'?'selected':''}>Sort: Subject (A-Z)</option>
+                            <option value="category" ${state.taskSortBy==='category'?'selected':''}>Sort: Category</option>
+                        </select>
+                        ${state.officerSubject ? `<button onclick="openFormModal('taskModal')" class="w-full md:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 transition-colors text-white rounded-xl text-sm font-semibold shadow-md shrink-0"><i class="fas fa-plus"></i> Add Task</button>` : ''}
+                    </div>
+                </div>
+                <div class="bg-white dark:bg-surface-dark rounded-3xl shadow-soft border border-gray-100 dark:border-gray-800 overflow-hidden">
+                    <div class="overflow-x-auto custom-scrollbar">
+                        <table class="w-full text-left border-collapse min-w-[800px]">
+                            <thead>
+                                <tr class="bg-gray-50/50 dark:bg-gray-800/30 text-gray-500 dark:text-gray-400 text-xs uppercase border-b border-gray-100 dark:border-gray-800 tracking-wider">
+                                    <th class="p-5 font-bold w-1/3">Subject & Info</th>
+                                    <th class="p-5 font-bold w-1/6">Deadline</th>
+                                    <th class="p-5 font-bold w-1/3">Notes / Remarks</th>
+                                    <th class="p-5 font-bold text-right w-1/6">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-50 dark:divide-gray-800/50">
+                                ${tasks.length === 0 ? `<tr><td colspan="4" class="p-16 text-center text-gray-500"><i class="${currentView === 'active' ? 'fas fa-check-circle' : 'fas fa-archive'} text-4xl mb-4 opacity-50 block"></i><span class="font-medium break-words">${currentView === 'active' ? "No active tasks found. You're all caught up!" : "No archived tasks available."}</span></td></tr>` : 
+                                  tasks.map(t => `<tr class="hover:bg-gray-50/50 dark:hover:bg-gray-800/30 transition-colors group ${currentView === 'archive' ? 'opacity-70 hover:opacity-100' : ''}">
+                                    <td class="p-5 min-w-0">
+                                        <div class="flex flex-col gap-2 min-w-0">
+                                            <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                                ${getSubjectBadge(t.subject)}
+                                                <span class="text-[10px] font-bold text-gray-400 uppercase bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded shrink-0 break-words">${t.category}</span>
+                                            </div>
+                                            <span class="font-bold text-gray-900 dark:text-gray-100 text-base break-words leading-tight">${t.title}</span>
+                                        </div>
+                                    </td>
+                                    <td class="p-5 text-sm min-w-0">
+                                        <span class="font-bold text-gray-900 dark:text-white block mb-1 whitespace-nowrap">${new Date(t.deadline).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric'})}</span>
+                                        <span class="text-gray-500 text-xs flex items-center gap-1 font-medium bg-gray-100 dark:bg-gray-800 w-fit px-2 py-1 rounded-md whitespace-nowrap"><i class="far fa-clock"></i> ${new Date(t.deadline).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                                    </td>
+                                    <td class="p-5 text-sm text-gray-700 dark:text-gray-300 min-w-0">
+                                        ${t.remarks ? `<div class="whitespace-pre-wrap break-words leading-relaxed">${t.remarks}</div>` : '<span class="italic opacity-40">No notes</span>'}
+                                    </td>
+                                    <td class="p-5 text-right whitespace-nowrap align-middle">
+                                        <div class="flex items-center justify-end gap-1">
+                                            <button onclick="shareContent('task', '${t.id}')" class="text-brand-500 hover:text-brand-600 p-2 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors" title="Copy to Clipboard"><i class="fas fa-share-alt"></i></button>
+                                            ${state.officerSubject && (state.officerSubject === t.subject || state.officerSubject === 'All') ? `
+                                            <button onclick='editItem("taskModal", ${JSON.stringify(t).replace(/'/g, "&#39;")})' class="text-gray-400 hover:text-brand-500 p-2 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors"><i class="fas fa-edit"></i></button>
+                                            <button onclick="requestDelete('tasks', '${t.id}')" class="text-gray-400 hover:text-red-500 p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"><i class="fas fa-trash-alt"></i></button>
+                                            ` : ''}
+                                        </div>
+                                    </td>
+                                </tr>`).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        function renderAnnouncements() {
+            let announcements = filterData([...state.data.announcements]);
+            if (state.announcementSubjectFilter && state.announcementSubjectFilter !== 'All') announcements = announcements.filter(a => a.subject === state.announcementSubjectFilter);
+            announcements.sort((a,b) => new Date(b.announcedAt || b.createdAt) - new Date(a.announcedAt || a.createdAt));
+
+            const activeSubjects = [...new Set(state.data.announcements.map(a => a.subject))].sort();
+
+            return `<div class="fade-in max-w-4xl mx-auto pb-10">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4 min-w-0">
+                    <h2 class="text-2xl font-bold text-gray-900 dark:text-white shrink-0 break-words">Announcements</h2>
+                    <div class="flex flex-wrap gap-3 w-full sm:w-auto min-w-0 shrink-0">
+                        <select onchange="handleFilterChange('announcement', event)" class="px-4 py-2.5 bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-semibold shadow-sm outline-none flex-1 sm:flex-none">
+                            <option value="All">All Subjects Filter</option>
+                            ${activeSubjects.map(s => `<option value="${s}" ${state.announcementSubjectFilter === s ? 'selected' : ''}>${s}</option>`).join('')}
+                        </select>
+                        ${state.officerSubject ? `<button onclick="openFormModal('announcementModal')" class="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 transition-colors text-white rounded-xl text-sm font-semibold shadow-md"><i class="fas fa-pen text-xs"></i> Post Update</button>` : ''}
+                    </div>
+                </div>
+                <div class="space-y-6 min-w-0">
+                    ${announcements.length === 0 ? `<div class="text-center py-20 bg-white dark:bg-surface-dark rounded-3xl border border-dashed text-gray-400 border-gray-200 dark:border-gray-700"><i class="far fa-comments text-5xl mb-4 block"></i><span class="font-medium text-lg break-words">No announcements posted.</span></div>` : 
+                      announcements.map(a => {
+                          const linksArray = a.link ? a.link.split(/[\s,\n]+/).filter(l => l.trim().length > 0) : [];
+                          const dateObj = new Date(a.announcedAt || a.createdAt);
+                          
+                          return `<div class="bg-white dark:bg-surface-dark p-6 sm:p-8 rounded-3xl shadow-soft border ${a.isUrgent ? 'border-red-300 dark:border-red-900/50 shadow-red-50 dark:shadow-none' : 'border-gray-100 dark:border-gray-800'} relative transition-all min-w-0">
+                            ${a.isUrgent ? `<div class="absolute top-0 right-0 bg-red-500 text-white text-[10px] font-bold px-4 py-1.5 uppercase rounded-bl-xl shadow-sm">Urgent Needs</div>` : ''}
+                            <div class="flex flex-wrap justify-between items-start mb-4 gap-4 min-w-0">
+                                <div class="flex items-center gap-3 min-w-0 flex-wrap">
+                                    ${getSubjectBadge(a.subject)}
+                                    <span class="text-xs font-bold text-gray-400 bg-gray-50 dark:bg-gray-800 px-2.5 py-1 rounded-md shrink-0 break-words"><i class="far fa-clock mr-1"></i> Announced: ${dateObj.toLocaleDateString([], {month:'short', day:'numeric', year:'numeric'})} &bull; ${dateObj.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}</span>
+                                </div>
+                                <div class="flex gap-1 shrink-0">
+                                    <button onclick="shareContent('announcement', '${a.id}')" class="text-brand-500 hover:text-brand-600 p-1.5 rounded-md hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors" title="Copy Content"><i class="fas fa-share-alt"></i></button>
+                                    ${state.officerSubject && (state.officerSubject === a.subject || state.officerSubject === 'All') ? `
+                                    <button onclick='editItem("announcementModal", ${JSON.stringify(a).replace(/'/g, "&#39;")})' class="text-gray-400 hover:text-brand-500 p-1.5 rounded-md hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors"><i class="fas fa-edit"></i></button>
+                                    <button onclick="requestDelete('announcements', '${a.id}')" class="text-gray-400 hover:text-red-500 p-1.5 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"><i class="fas fa-trash-alt"></i></button>
+                                    ` : ''}
+                                </div>
+                            </div>
+                            <h3 class="text-xl md:text-2xl font-extrabold text-gray-900 dark:text-white mb-4 break-words leading-tight">${a.title}</h3>
+                            <div class="text-base text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words mb-6 leading-relaxed bg-gray-50/50 dark:bg-gray-800/30 p-5 rounded-2xl border border-gray-100 dark:border-gray-800">${a.body}</div>
+                            
+                            ${linksArray.length > 0 ? `
+                                <div class="flex flex-wrap gap-2 mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 min-w-0">
+                                    ${linksArray.map(l => `<a href="${l}" target="_blank" class="inline-flex items-center gap-2 px-4 py-2 bg-brand-50 dark:bg-brand-900/10 rounded-xl text-brand-600 dark:text-brand-400 font-semibold text-sm border border-brand-100 dark:border-brand-800/30 hover:bg-brand-100 dark:hover:bg-brand-900/30 transition-colors max-w-full min-w-0"><i class="fas fa-link text-xs shrink-0"></i> <span class="truncate">${l.replace(/^https?:\/\//, '')}</span></a>`).join('')}
+                                </div>
+                            ` : ''}
+                        </div>`;
+                      }).join('')}
+                </div>
+            </div>`;
+        }
+
+        function renderLinkBtn(url, label, icon) {
+            if(url) {
+                return `<a href="${url}" target="_blank" class="flex items-center gap-3 p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-800 dark:text-gray-200 transition-colors border border-gray-100 dark:border-gray-700 min-w-0 group"><div class="w-10 h-10 rounded-full bg-brand-50 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform"><i class="${icon}"></i></div><span class="font-bold text-sm truncate flex-1">${label}</span><i class="fas fa-external-link-alt text-gray-400 text-xs shrink-0"></i></a>`;
+            } else {
+                return `<div class="flex items-center gap-3 p-4 rounded-2xl bg-gray-50/50 dark:bg-gray-800/20 text-gray-400 dark:text-gray-600 border border-gray-100 dark:border-gray-800 border-dashed min-w-0"><div class="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center shrink-0"><i class="${icon}"></i></div><span class="font-semibold text-sm truncate flex-1">${label}</span><span class="text-[10px] uppercase tracking-wider font-bold bg-gray-200 dark:bg-gray-700 px-2 py-0.5 rounded">Unset</span></div>`;
+            }
+        }
+
+        function renderTransSchedule() {
+            const sched = state.data.transSchedule;
+            const links = state.data.transLinks || {};
+            
+            let topics = filterData([...state.data.transTopics]);
+            
+            // Apply New Filters
+            if (state.transYearFilter && state.transYearFilter !== 'All') {
+                topics = topics.filter(t => t.year === state.transYearFilter);
+            }
+            if (state.transShiftingFilter && state.transShiftingFilter !== 'All') {
+                topics = topics.filter(t => t.shifting === state.transShiftingFilter);
+            }
+
+            const groupedTopics = {};
+            topics.forEach(t => {
+                if(!groupedTopics[t.subject]) groupedTopics[t.subject] = [];
+                groupedTopics[t.subject].push(t);
+            });
+
+            return `<div class="fade-in max-w-7xl mx-auto pb-10 space-y-8">
+                <!-- Top Section: Trans Schedule Image (Biggest) -->
+                <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 md:p-8 shadow-soft border border-gray-100 dark:border-gray-800 flex flex-col min-w-0">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-3 min-w-0">
+                        <div class="min-w-0">
+                            <h2 class="text-2xl font-bold text-gray-900 dark:text-white break-words">Trans Schedule</h2>
+                            <p class="text-sm text-gray-500 mt-1 break-words">Weekly updated transing assignments.</p>
+                        </div>
+                        ${state.officerSubject ? `<label class="cursor-pointer shrink-0 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-sm font-semibold transition-colors shadow-md flex items-center gap-2"><i class="fas fa-upload"></i> Upload Image<input type="file" accept="image/*" class="hidden" onchange="uploadTransImage(event)"></label>` : ''}
+                    </div>
+                    <div class="min-h-[400px] flex items-center justify-center bg-gray-50 dark:bg-gray-800/30 rounded-2xl border border-gray-100 dark:border-gray-800 p-4 overflow-hidden">
+                        ${sched && sched.imageData ? `<div class="w-full text-center relative group"><img src="${sched.imageData}" alt="Trans Schedule" class="max-w-full h-auto rounded-xl shadow-md mx-auto"><div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl"><a href="${sched.imageData}" target="_blank" class="px-6 py-3 bg-white text-gray-900 font-bold text-base rounded-xl shadow-xl">View Full Image</a></div></div>` 
+                        : `<div class="text-center text-gray-400"><i class="fas fa-images text-6xl mb-4 opacity-30 block"></i><h3 class="text-lg font-bold">No Schedule Uploaded</h3><p class="text-sm mt-1">Awaiting officer upload.</p></div>`}
+                    </div>
+                </div>
+
+                <!-- Bottom Row: Links & Checklist -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <!-- Left Sidebar: Links -->
+                    <div class="space-y-6 lg:col-span-1 min-w-0">
+                        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 shadow-soft border border-gray-100 dark:border-gray-800 flex flex-col min-w-0">
+                            <div class="flex justify-between items-center mb-5 min-w-0">
+                                <h3 class="font-bold text-lg text-gray-900 dark:text-white break-words">Essential Links</h3>
+                                ${state.officerSubject ? `<button onclick="editTransLinks()" class="text-brand-500 hover:text-brand-600 p-2 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors shrink-0" title="Edit Links"><i class="fas fa-edit"></i></button>` : ''}
+                            </div>
+                            <div class="space-y-3 min-w-0">
+                                ${renderLinkBtn(links.samplexAssignments, "Samplex Assignments", "fas fa-file-alt")}
+                                ${renderLinkBtn(links.samplexPenalty, "Samplex Penalty Tracker", "fas fa-balance-scale")}
+                                ${renderLinkBtn(links.transTracker, "Trans Tracker", "fas fa-tasks")}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right Column: Topics Checklist -->
+                    <div class="lg:col-span-2 space-y-6 min-w-0">
+                        <div class="flex flex-col xl:flex-row justify-between items-start xl:items-center min-w-0 gap-4 mb-4">
+                            <div class="min-w-0">
+                                <h2 class="text-2xl font-bold text-gray-900 dark:text-white break-words">Available Transes Checklist</h2>
+                                <p class="text-sm text-gray-500 mt-1 break-words">Tracked topics available in the batch drive.</p>
+                            </div>
+                            <div class="flex flex-wrap gap-2 shrink-0">
+                                <!-- New Year Sorter -->
+                                <select onchange="handleTransFilterChange('year', event)" class="px-3 py-2 bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700 rounded-lg text-sm font-semibold outline-none shadow-sm">
+                                    <option value="All">All Years</option>
+                                    <option value="1st Year" ${state.transYearFilter === '1st Year' ? 'selected' : ''}>1st Year</option>
+                                    <option value="2nd Year" ${state.transYearFilter === '2nd Year' ? 'selected' : ''}>2nd Year</option>
+                                    <option value="3rd Year" ${state.transYearFilter === '3rd Year' ? 'selected' : ''}>3rd Year</option>
+                                    <option value="4th Year" ${state.transYearFilter === '4th Year' ? 'selected' : ''}>4th Year</option>
+                                </select>
+                                
+                                <!-- New Shifting Sorter -->
+                                <select onchange="handleTransFilterChange('shifting', event)" class="px-3 py-2 bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700 rounded-lg text-sm font-semibold outline-none shadow-sm">
+                                    <option value="All">All Shiftings</option>
+                                    <option value="1st Shifting" ${state.transShiftingFilter === '1st Shifting' ? 'selected' : ''}>1st Shifting</option>
+                                    <option value="2nd Shifting" ${state.transShiftingFilter === '2nd Shifting' ? 'selected' : ''}>2nd Shifting</option>
+                                    <option value="3rd Shifting" ${state.transShiftingFilter === '3rd Shifting' ? 'selected' : ''}>3rd Shifting</option>
+                                    <option value="4th Shifting" ${state.transShiftingFilter === '4th Shifting' ? 'selected' : ''}>4th Shifting</option>
+                                </select>
+                                
+                                ${state.officerSubject ? `<button onclick="openFormModal('transTopicModal')" class="flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 transition-colors text-white rounded-lg text-sm font-semibold shadow-md"><i class="fas fa-plus"></i> Add Topic</button>` : ''}
+                            </div>
+                        </div>
+
+                        ${Object.keys(groupedTopics).length === 0 ? `<div class="text-center py-20 bg-white dark:bg-surface-dark rounded-3xl border border-dashed border-gray-200 dark:border-gray-700 text-gray-400 min-w-0"><i class="fas fa-clipboard-list text-5xl mb-4 opacity-50 block"></i><span class="font-medium text-lg break-words">No trans topics logged for these filters.</span></div>` : 
+                        `<div class="grid grid-cols-1 sm:grid-cols-2 gap-5 min-w-0">
+                            ${Object.keys(groupedTopics).sort().map(subj => {
+                                const c = getSubjectColor(subj);
+                                return `<div class="bg-white dark:bg-surface-dark rounded-3xl p-6 shadow-soft border border-gray-100 dark:border-gray-800 flex flex-col min-w-0" style="border-top-width: 4px; border-top-color: ${c}">
+                                    <div class="flex items-center gap-3 mb-4 border-b border-gray-100 dark:border-gray-800 pb-3 min-w-0">
+                                        <div class="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0 shadow-sm" style="background-color: ${c}"><i class="fas fa-book-medical text-sm"></i></div>
+                                        <h4 class="font-bold text-lg text-gray-900 dark:text-white truncate flex-1">${subj}</h4>
+                                    </div>
+                                    <ul class="space-y-3 flex-1 min-w-0">
+                                        ${groupedTopics[subj].map(t => `
+                                            <li class="flex items-start gap-2.5 text-sm group min-w-0 border-b border-gray-50 dark:border-gray-800/50 pb-2.5 last:border-0 last:pb-0">
+                                                <i class="fas fa-check-circle text-green-500 mt-1 shrink-0"></i>
+                                                <div class="flex-1 min-w-0">
+                                                    <span class="block break-words leading-snug text-gray-800 dark:text-gray-200 font-medium">${t.title}</span>
+                                                    <div class="flex flex-wrap items-center gap-2 mt-1.5">
+                                                        ${t.year ? `<span class="text-[9px] font-bold uppercase tracking-wider text-gray-500 bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">${t.year}</span>` : ''}
+                                                        ${t.shifting ? `<span class="text-[9px] font-bold uppercase tracking-wider text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-900/20 px-1.5 py-0.5 rounded border border-brand-100 dark:border-brand-800/30">${t.shifting}</span>` : ''}
+                                                    </div>
+                                                </div>
+                                                ${state.officerSubject && (state.officerSubject === 'All' || state.officerSubject === subj) ? `<button onclick="requestDelete('transTopics', '${t.id}')" class="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-500 transition-all shrink-0 p-1"><i class="fas fa-trash-alt text-xs"></i></button>` : ''}
+                                            </li>
+                                        `).join('')}
+                                    </ul>
+                                </div>`;
+                            }).join('')}
+                        </div>`
+                        }
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        function renderResources() {
+            let links = filterData([...state.data.links]);
+            if (state.linkSortBy === 'az') links.sort((a,b) => a.title.localeCompare(b.title));
+            else if (state.linkSortBy === 'subject') links.sort((a,b) => a.subject.localeCompare(b.subject));
+
+            return `<div class="fade-in max-w-6xl mx-auto pb-10">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 min-w-0">
+                    <div class="min-w-0"><h2 class="text-2xl font-bold text-gray-900 dark:text-white break-words">Centralized Resources</h2><p class="text-sm text-gray-500 mt-1 break-words">Important links and directories.</p></div>
+                    <div class="flex flex-wrap gap-3 w-full md:w-auto min-w-0 shrink-0">
+                        <select onchange="handleSortChange('link', event)" class="px-4 py-2.5 bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700 rounded-xl text-sm font-semibold outline-none focus:ring-2 focus:ring-brand-500 flex-1 md:flex-none shadow-sm">
+                            <option value="subject" ${state.linkSortBy==='subject'?'selected':''}>Sort: Subject</option>
+                            <option value="az" ${state.linkSortBy==='az'?'selected':''}>Sort: A-Z</option>
+                        </select>
+                        ${state.officerSubject ? `<button onclick="openFormModal('linkModal')" class="flex items-center justify-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 transition-colors text-white rounded-xl text-sm font-semibold shadow-md flex-1 md:flex-none"><i class="fas fa-plus"></i> Add Link</button>` : ''}
+                    </div>
+                </div>
+                ${links.length === 0 ? `<div class="text-center py-20 bg-white dark:bg-surface-dark rounded-3xl border border-dashed border-gray-200 dark:border-gray-700 text-gray-400 min-w-0"><i class="fas fa-folder-open text-5xl mb-3 block opacity-50"></i><span class="font-medium text-lg break-words">No resources available.</span></div>` : 
+                    `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 min-w-0">
+                        ${links.map(l => {
+                            const c = getSubjectColor(l.subject);
+                            return `<div class="bg-white dark:bg-surface-dark p-6 rounded-3xl shadow-soft border border-gray-100 dark:border-gray-800 hover:-translate-y-1 transition-transform flex flex-col group relative min-w-0">
+                                ${state.officerSubject && (state.officerSubject === l.subject || state.officerSubject === 'All') ? `
+                                <div class="absolute top-4 right-4 flex gap-1 bg-white dark:bg-gray-800 rounded-lg shadow-md border border-gray-100 dark:border-gray-700 p-1 z-10">
+                                    <button onclick='editItem("linkModal", ${JSON.stringify(l).replace(/'/g, "&#39;")})' class="text-gray-500 hover:text-brand-500 p-1.5 rounded hover:bg-gray-50 dark:hover:bg-gray-700"><i class="fas fa-edit text-sm"></i></button>
+                                    <button onclick="requestDelete('links', '${l.id}')" class="text-gray-500 hover:text-red-500 p-1.5 rounded hover:bg-gray-50 dark:hover:bg-gray-700"><i class="fas fa-trash-alt text-sm"></i></button>
+                                </div>` : ''}
+                                <div class="flex items-center gap-4 mb-4 min-w-0">
+                                    <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-xl text-white shadow-lg shrink-0" style="background-color: ${c}"><i class="${l.icon || 'fas fa-link'}"></i></div>
+                                    <div class="min-w-0"><span class="text-[10px] font-bold uppercase tracking-wider block mb-0.5 truncate break-words" style="color: ${c}">${l.subject}</span></div>
+                                </div>
+                                <h3 class="font-extrabold text-gray-900 dark:text-white text-base leading-snug break-words mb-3">${l.title}</h3>
+                                <p class="text-sm text-gray-600 dark:text-gray-400 mb-6 flex-1 whitespace-pre-wrap break-words">${l.desc || ''}</p>
+                                <a href="${l.url}" target="_blank" class="w-full text-center px-4 py-2.5 bg-gray-50 dark:bg-gray-800/80 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 font-bold text-sm rounded-xl transition-colors border border-gray-200 dark:border-gray-700 shadow-sm truncate block break-all">Open Resource <i class="fas fa-external-link-alt ml-1 text-xs opacity-50 shrink-0"></i></a>
+                            </div>`;
+                        }).join('')}
+                    </div>`
+                }
+            </div>`;
+        }
+
+        function renderAcademics() {
+            const classes = filterData([...state.data.classes]);
+            const subjects = filterData([...state.data.subjectsList]);
+            
+            const groupedClasses = {}; DAYS_OF_WEEK.forEach(d => groupedClasses[d] = []);
+            classes.forEach(c => { if(groupedClasses[c.day]) groupedClasses[c.day].push(c); });
+
+            return `<div class="fade-in max-w-7xl mx-auto pb-10 grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <div class="space-y-6 min-w-0">
+                    <div class="flex justify-between items-center min-w-0 gap-4">
+                        <h2 class="text-2xl font-bold text-gray-900 dark:text-white break-words">Class Schedule</h2>
+                        ${state.officerSubject === 'All' ? `<button onclick="openFormModal('classModal')" class="flex items-center gap-2 px-4 py-2.5 bg-brand-600 hover:bg-brand-700 transition-colors text-white rounded-xl text-sm font-semibold shadow-md shrink-0"><i class="fas fa-plus"></i> Add Class</button>` : ''}
+                    </div>
+                    <div class="space-y-5 min-w-0">
+                        ${DAYS_OF_WEEK.map(day => groupedClasses[day].length > 0 ? `
+                            <div class="bg-white dark:bg-surface-dark rounded-3xl shadow-soft border border-gray-100 dark:border-gray-800 overflow-hidden min-w-0">
+                                <div class="bg-gray-50 dark:bg-gray-800/80 px-6 py-4 border-b border-gray-100 dark:border-gray-800 font-extrabold text-gray-800 dark:text-gray-200 uppercase tracking-wider text-sm">${day}</div>
+                                <div class="divide-y divide-gray-50 dark:divide-gray-800/50">
+                                    ${groupedClasses[day].sort((a,b) => a.startTime.localeCompare(b.startTime)).map(c => `
+                                        <div class="p-6 flex flex-col sm:flex-row sm:justify-between sm:items-center group transition-colors hover:bg-gray-50/50 dark:hover:bg-gray-800/30 gap-4 min-w-0">
+                                            <div class="flex gap-5 min-w-0 flex-1">
+                                                <div class="text-brand-600 dark:text-brand-400 font-extrabold text-sm w-20 shrink-0 text-right mt-0.5">${c.startTime} <br><span class="text-xs font-medium text-gray-400">${c.endTime}</span></div>
+                                                <div class="min-w-0 flex-1">
+                                                    <div class="flex flex-wrap items-center gap-2 mb-1.5 min-w-0"><h3 class="font-bold text-lg text-gray-900 dark:text-white break-words">${c.subject}</h3>${getSubjectBadge(c.subject)}</div>
+                                                    <div class="text-sm text-gray-500 font-medium flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0"><span title="Room" class="truncate"><i class="fas fa-map-marker-alt text-gray-400 mr-1.5"></i>${c.room || 'TBA'}</span><span title="Professor" class="truncate"><i class="fas fa-user-tie text-gray-400 mr-1.5"></i>${c.professor || 'TBA'}</span></div>
+                                                    ${c.validFrom ? `<div class="text-xs text-brand-500 mt-2 font-semibold bg-brand-50 dark:bg-brand-900/20 w-fit px-2 py-1 rounded break-words">Active: ${new Date(c.validFrom).toLocaleDateString()} - ${c.validUntil ? new Date(c.validUntil).toLocaleDateString() : 'Present'}</div>` : ''}
+                                                </div>
+                                            </div>
+                                            ${state.officerSubject === 'All' ? `
+                                            <div class="flex sm:flex-col gap-2 shrink-0">
+                                                <button onclick='editItem("classModal", ${JSON.stringify(c).replace(/'/g, "&#39;")})' class="text-gray-400 hover:text-brand-500 p-2 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors bg-gray-50 sm:bg-transparent dark:bg-gray-800 sm:dark:bg-transparent"><i class="fas fa-edit"></i></button>
+                                                <button onclick="requestDelete('classes', '${c.id}')" class="text-gray-400 hover:text-red-500 p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors bg-gray-50 sm:bg-transparent dark:bg-gray-800 sm:dark:bg-transparent"><i class="fas fa-trash-alt"></i></button>
+                                            </div>` : ''}
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            </div>
+                        ` : '').join('')}
+                        ${Object.values(groupedClasses).every(arr => arr.length === 0) ? `<div class="text-center py-16 bg-white dark:bg-surface-dark rounded-3xl border border-gray-200 dark:border-gray-700 text-gray-400 min-w-0"><i class="far fa-calendar-times text-5xl mb-4 opacity-50 block"></i><span class="font-medium text-lg break-words">No class schedule posted.</span></div>` : ''}
+                    </div>
+                </div>
+
+                <div class="space-y-6 min-w-0">
+                    <div class="flex justify-between items-center min-w-0 gap-4">
+                        <h2 class="text-2xl font-bold text-gray-900 dark:text-white break-words">Subjects Registry</h2>
+                        ${state.officerSubject === 'All' ? `<button onclick="openFormModal('subjectModal')" class="flex items-center gap-2 px-4 py-2.5 bg-brand-600 hover:bg-brand-700 transition-colors text-white rounded-xl text-sm font-semibold shadow-md shrink-0"><i class="fas fa-plus"></i> Subject</button>` : ''}
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-5 min-w-0">
+                        ${subjects.length === 0 ? `<div class="col-span-full text-center py-16 bg-white dark:bg-surface-dark rounded-3xl border border-gray-200 dark:border-gray-700 text-gray-400 min-w-0"><i class="fas fa-book text-5xl mb-4 opacity-50 block"></i><span class="font-medium text-lg break-words">No subjects registered.</span></div>` : 
+                        subjects.map(s => {
+                            const c = getSubjectColor(s.name);
+                            return `<div class="bg-white dark:bg-surface-dark p-6 rounded-3xl shadow-soft border border-gray-100 dark:border-gray-800 relative group flex flex-col h-full border-l-4 transition-all hover:shadow-md min-w-0" style="border-left-color: ${c}">
+                                ${state.officerSubject === 'All' ? `
+                                <div class="absolute top-4 right-4 flex gap-1 bg-white dark:bg-surface-dark rounded-lg shadow-sm border border-gray-100 dark:border-gray-700 p-1">
+                                    <button onclick='editItem("subjectModal", ${JSON.stringify(s).replace(/'/g, "&#39;")})' class="text-gray-400 hover:text-brand-500 p-1.5 rounded hover:bg-gray-50 dark:hover:bg-gray-800"><i class="fas fa-edit text-sm"></i></button>
+                                    <button onclick="requestDelete('subjectsList', '${s.id}')" class="text-gray-400 hover:text-red-500 p-1.5 rounded hover:bg-gray-50 dark:hover:bg-gray-800"><i class="fas fa-trash-alt text-sm"></i></button>
+                                </div>` : ''}
+                                <div class="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-2 bg-gray-50 dark:bg-gray-800 w-fit px-2 py-1 rounded border border-gray-100 dark:border-gray-700 truncate max-w-full break-words">${s.semester}</div>
+                                <h3 class="font-extrabold text-gray-900 dark:text-white text-xl mb-3 break-words leading-tight pr-12 sm:pr-0">${s.name}</h3>
+                                <div class="text-sm font-semibold mt-auto space-y-1 bg-gray-50/50 dark:bg-gray-800/30 p-3 rounded-xl border border-gray-100 dark:border-gray-800 truncate break-words" style="color: ${c}">
+                                    <i class="fas fa-user-md w-4 text-center mr-1"></i> ${s.professor || 'No Professor Assigned'}
+                                </div>
+                            </div>`;
+                        }).join('')}
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        window.openFormModal = (id) => {
+            state.currentEditId = null; 
+            document.getElementById(id).classList.remove('hidden'); document.getElementById(id).classList.add('flex');
+            
+            if(id === 'taskModal' || id === 'announcementModal' || id === 'linkModal' || id === 'classModal' || id === 'transTopicModal') {
+                const subjectSelects = document.querySelectorAll(`#${id} select[name="subject"]`);
+                const activeSubjects = state.data.subjectsList.map(s => s.name).sort();
+                const optionsHtml = (activeSubjects.length > 0 ? activeSubjects : ['General']).map(sub => `<option value="${sub}">${sub}</option>`).join('');
+                subjectSelects.forEach(select => {
+                    select.innerHTML = optionsHtml;
+                    if(state.officerSubject && state.officerSubject !== 'All' && id !== 'classModal' && id !== 'transTopicModal') { select.value = state.officerSubject; select.setAttribute('disabled', 'true'); } 
+                    else select.removeAttribute('disabled');
+                });
+            }
+            if(id === 'classModal') document.querySelector(`#${id} select[name="day"]`).innerHTML = DAYS_OF_WEEK.map(d => `<option value="${d}">${d}</option>`).join('');
+            if(id === 'subjectModal') document.querySelector(`#${id} select[name="semester"]`).innerHTML = SEMESTERS.map(s => `<option value="${s}">${s}</option>`).join('');
+            if(id === 'announcementModal') {
+                const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+                document.querySelector(`#${id} input[name="announcedAt"]`).value = now.toISOString().slice(0,16);
+            }
+            const form = document.querySelector(`#${id} form`); if(form) form.reset();
+        };
+        
+        window.editTransLinks = () => {
+            openFormModal('transLinksModal');
+            const form = document.querySelector('#transLinksModal form');
+            const links = state.data.transLinks || {};
+            form.samplexAssignments.value = links.samplexAssignments || '';
+            form.samplexPenalty.value = links.samplexPenalty || '';
+            form.transTracker.value = links.transTracker || '';
+        };
+
+        window.editItem = (modalId, data) => {
+            openFormModal(modalId);
+            state.currentEditId = data.id || null;
+            const form = document.querySelector(`#${modalId} form`);
+            for (const key in data) {
+                const input = form.elements[key];
+                if (input) { 
+                    if (input.type === 'checkbox') input.checked = data[key]; 
+                    else input.value = data[key]; 
+                }
+            }
+            if(modalId === 'taskModal') handleCategoryChange({target: {value: data.category}});
+        };
+
+        window.closeModal = (id) => { document.getElementById(id).classList.add('hidden'); document.getElementById(id).classList.remove('flex'); state.pendingDelete = null; pendingDeleteData = null; };
+        window.handleCategoryChange = (e) => { const profC = document.getElementById('profNameContainer'), profI = document.getElementById('profInput'); if(e.target.value === 'Lecture') { profC.classList.remove('hidden'); profI.setAttribute('required', 'true'); } else { profC.classList.add('hidden'); profI.removeAttribute('required'); } };
+        
+        window.handleOfficerLogin = (e) => { 
+            e.preventDefault(); 
+            state.officerSubject = document.getElementById('officerRoleSelect').value; 
+            closeModal('loginModal'); 
+            renderApp(); 
+        };
+        
+        window.logoutOfficer = () => { state.officerSubject = null; renderApp(); };
+        window.toggleMobileMenu = () => { 
+            state.isMobileMenuOpen = !state.isMobileMenuOpen; 
+            const menu = document.getElementById('mobile-menu');
+            state.isMobileMenuOpen ? menu.classList.remove('hidden') : menu.classList.add('hidden');
+        };
+
+        if (localStorage.getItem('theme') === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('taskCategorySelect').innerHTML = TASK_CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('');
+            renderApp();
+        });
+    </script>
+
+    <div id="toast-container" class="fixed bottom-6 right-6 z-[100] flex flex-col items-end pointer-events-none"></div>
+
+    <div class="flex h-screen w-full bg-background-light dark:bg-background-dark overflow-hidden">
+        <!-- Desktop Sidebar -->
+        <aside class="hidden md:flex flex-col w-64 bg-white dark:bg-surface-dark border-r border-gray-100 dark:border-gray-800 h-full shadow-soft z-20 shrink-0 min-w-0">
+            <div class="p-6">
+                <div class="flex items-center gap-3 mb-2 min-w-0">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-blueaccent-600 text-white flex items-center justify-center font-bold text-lg shadow-md shrink-0"><i class="fas fa-user-md"></i></div>
+                    <div class="min-w-0">
+                        <h1 id="sidebar-portal-name" class="font-extrabold text-lg text-gray-900 dark:text-white leading-tight truncate">Batch 2028</h1>
+                        <p class="text-[10px] font-bold text-brand-600 uppercase tracking-widest truncate">Medicine Portal</p>
+                    </div>
+                </div>
+            </div>
+            <nav class="flex-1 px-4 space-y-1.5 overflow-y-auto custom-scrollbar">
+                <div class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3 mt-2 px-2">Menu</div>
+                <button onclick="setTab('dashboard')" data-tab="dashboard" class="nav-btn"><i class="fas fa-layer-group w-5 text-center"></i> Dashboard</button>
+                <button onclick="setTab('calendar')" data-tab="calendar" class="nav-btn"><i class="far fa-calendar-alt w-5 text-center"></i> Calendar</button>
+                <button onclick="setTab('tasks')" data-tab="tasks" class="nav-btn"><i class="fas fa-check-square w-5 text-center"></i> Tasks</button>
+                <button onclick="setTab('academics')" data-tab="academics" class="nav-btn"><i class="fas fa-university w-5 text-center"></i> Academics</button>
+                <button onclick="setTab('announcements')" data-tab="announcements" class="nav-btn"><i class="fas fa-bullhorn w-5 text-center"></i> Announcements</button>
+                <button onclick="setTab('transes')" data-tab="transes" class="nav-btn"><i class="fas fa-file-medical w-5 text-center"></i> Transes</button>
+                <button onclick="setTab('resources')" data-tab="resources" class="nav-btn"><i class="fas fa-folder-open w-5 text-center"></i> Resources</button>
+            </nav>
+            <div class="p-5 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/20 space-y-3 shrink-0">
+                <div id="admin-status" class="mb-2 text-center break-words min-w-0"></div>
+                <button onclick="copyViewLink()" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-xl text-sm font-bold border border-gray-200 dark:border-gray-700 shadow-sm transition-colors text-gray-700 dark:text-gray-300">
+                    <i class="fas fa-link text-brand-500"></i> Copy Student Link
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <main class="flex-1 flex flex-col h-full overflow-hidden relative min-w-0">
+            <!-- Mobile/Desktop Top Header -->
+            <header class="glass sticky top-0 z-30 px-4 md:px-8 py-4 flex items-center justify-between shrink-0 min-w-0">
+                <div class="flex items-center gap-3 md:hidden min-w-0">
+                    <button onclick="toggleMobileMenu()" class="flex-none w-10 h-10 flex items-center justify-center border border-gray-200 dark:border-gray-700 rounded-xl shadow-sm bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors z-50 relative"><i class="fas fa-bars"></i></button>
+                    <h1 id="mobile-portal-name" class="font-bold text-gray-900 dark:text-white truncate">Batch 2028</h1>
+                </div>
+                <div class="hidden md:flex flex-1 max-w-md relative">
+                    <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400"><i class="fas fa-search"></i></div>
+                    <input type="text" oninput="handleSearch(event)" placeholder="Search anything..." class="w-full pl-11 pr-4 py-2.5 bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700 rounded-full text-sm font-medium outline-none focus:ring-2 focus:ring-brand-500/50 shadow-sm transition-all">
+                </div>
+                <button onclick="toggleDarkMode()" class="ml-auto p-2.5 w-10 h-10 flex items-center justify-center rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-surface-dark shadow-sm hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors shrink-0"><i class="fas fa-moon dark:hidden"></i><i class="fas fa-sun hidden dark:block text-amber-400"></i></button>
+            </header>
+            
+            <!-- Mobile Menu Dropdown -->
+            <div id="mobile-menu" class="hidden absolute top-[73px] left-0 right-0 bg-white dark:bg-surface-dark border-b border-gray-200 dark:border-gray-800 z-40 shadow-2xl md:hidden fade-in max-h-[calc(100vh-73px)] overflow-y-auto">
+                <div class="p-4 space-y-4">
+                    <div class="relative">
+                        <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400"><i class="fas fa-search"></i></div>
+                        <input type="text" oninput="handleSearch(event)" placeholder="Search..." class="w-full pl-11 pr-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900 text-sm font-medium outline-none focus:ring-2 focus:ring-brand-500">
+                    </div>
+                    <nav class="space-y-1">
+                        <button onclick="setTab('dashboard')" class="w-full text-left px-4 py-3 rounded-xl text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center gap-3"><i class="fas fa-layer-group w-6 text-center text-gray-400"></i> Dashboard</button>
+                        <button onclick="setTab('calendar')" class="w-full text-left px-4 py-3 rounded-xl text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center gap-3"><i class="far fa-calendar-alt w-6 text-center text-gray-400"></i> Calendar</button>
+                        <button onclick="setTab('tasks')" class="w-full text-left px-4 py-3 rounded-xl text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center gap-3"><i class="fas fa-check-square w-6 text-center text-gray-400"></i> Tasks</button>
+                        <button onclick="setTab('academics')" class="w-full text-left px-4 py-3 rounded-xl text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center gap-3"><i class="fas fa-university w-6 text-center text-gray-400"></i> Academics</button>
+                        <button onclick="setTab('announcements')" class="w-full text-left px-4 py-3 rounded-xl text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center gap-3"><i class="fas fa-bullhorn w-6 text-center text-gray-400"></i> Announcements</button>
+                        <button onclick="setTab('transes')" class="w-full text-left px-4 py-3 rounded-xl text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center gap-3"><i class="fas fa-file-medical w-6 text-center text-gray-400"></i> Transes</button>
+                        <button onclick="setTab('resources')" class="w-full text-left px-4 py-3 rounded-xl text-sm font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors flex items-center gap-3"><i class="fas fa-folder-open w-6 text-center text-gray-400"></i> Resources</button>
+                    </nav>
+                    <div class="pt-4 border-t border-gray-100 dark:border-gray-800">
+                        <button onclick="copyViewLink(); toggleMobileMenu();" class="w-full flex items-center justify-center gap-2 px-4 py-3 bg-brand-50 dark:bg-brand-900/20 text-brand-600 dark:text-brand-400 rounded-xl text-sm font-bold border border-brand-100 dark:border-brand-800/50 shadow-sm transition-colors">
+                            <i class="fas fa-link"></i> Copy Student Link
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="flex-1 overflow-y-auto p-4 md:p-8 custom-scrollbar relative"><div id="main-content" class="h-full"></div></div>
+        </main>
+    </div>
+
+    <!-- Custom Delete Confirm Modal -->
+    <div id="confirmModal" class="hidden fixed inset-0 bg-gray-900/50 backdrop-blur-sm z-[70] items-center justify-center p-4 fade-in">
+        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 sm:p-8 w-full max-w-sm shadow-2xl relative border border-gray-100 dark:border-gray-800 text-center">
+            <div class="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl"><i class="fas fa-exclamation-triangle"></i></div>
+            <h2 class="text-2xl font-extrabold mb-2 text-gray-900 dark:text-white break-words">Delete Item?</h2>
+            <p class="text-gray-500 mb-6 font-medium break-words">This action cannot be undone.</p>
+            <div class="flex gap-3">
+                <button onclick="closeModal('confirmModal')" class="flex-1 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-bold rounded-xl text-gray-700 dark:text-gray-200">Cancel</button>
+                <button onclick="confirmDelete()" class="flex-1 bg-red-600 hover:bg-red-700 transition-colors text-white font-bold py-3 rounded-xl shadow-lg shadow-red-500/30">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Portal Settings Modal -->
+    <div id="settingsModal" class="hidden fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[60] items-center justify-center p-4 fade-in">
+        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 sm:p-8 w-full max-w-md shadow-2xl relative border border-gray-100 dark:border-gray-800">
+            <button onclick="closeModal('settingsModal')" class="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"><i class="fas fa-times"></i></button>
+            <h2 class="text-2xl font-extrabold mb-6 flex items-center gap-2 break-words"><i class="fas fa-cog text-brand-500"></i> Global Settings</h2>
+            <form onsubmit="saveSettings(event)" class="space-y-5">
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 dark:text-gray-300 mb-1.5 break-words">Portal / Batch Name</label>
+                    <input type="text" name="portalName" placeholder="e.g. Batch 2028" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                </div>
+                <div class="bg-brand-50 dark:bg-brand-900/20 p-4 rounded-xl border border-brand-100 dark:border-brand-800/30">
+                    <p class="text-xs text-brand-700 dark:text-brand-300 font-medium break-words">Changing the portal name updates the branding for all students across the entire platform in real-time.</p>
+                </div>
+                <div class="pt-2 flex gap-3"><button type="button" onclick="closeModal('settingsModal')" class="flex-1 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-bold rounded-xl">Cancel</button><button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 transition-colors text-white font-bold py-3 rounded-xl shadow-lg shadow-brand-500/30">Update Settings</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Task Modal -->
+    <div id="taskModal" class="hidden fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[60] items-center justify-center p-4 fade-in">
+        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 sm:p-8 w-full max-w-lg shadow-2xl relative max-h-[90vh] overflow-y-auto border border-gray-100 dark:border-gray-800 custom-scrollbar">
+            <button onclick="closeModal('taskModal')" class="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"><i class="fas fa-times"></i></button>
+            <h2 class="text-2xl font-extrabold mb-6 break-words">Task Details</h2>
+            <form onsubmit="saveGeneric(event, 'tasks')" class="space-y-5">
+                <input type="text" name="title" placeholder="Task Title" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <select name="subject" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required></select>
+                    <select name="category" id="taskCategorySelect" onchange="handleCategoryChange(event)" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required></select>
+                </div>
+                <div><label class="text-xs font-bold text-gray-500 mb-1 block">Deadline Time</label><input type="datetime-local" name="deadline" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all"></div>
+                <div id="profNameContainer" class="hidden"><input type="text" name="professor" id="profInput" placeholder="Professor's Name" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all"></div>
+                <textarea name="remarks" placeholder="Notes (Optional)" rows="3" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all custom-scrollbar"></textarea>
+                <div class="pt-2 flex gap-3"><button type="button" onclick="closeModal('taskModal')" class="flex-1 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-bold rounded-xl">Cancel</button><button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 transition-colors text-white font-bold py-3 rounded-xl shadow-lg shadow-brand-500/30">Save</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Announcement Modal -->
+    <div id="announcementModal" class="hidden fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[60] items-center justify-center p-4 fade-in">
+        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 sm:p-8 w-full max-w-lg shadow-2xl relative border border-gray-100 dark:border-gray-800 max-h-[90vh] overflow-y-auto custom-scrollbar">
+            <button onclick="closeModal('announcementModal')" class="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"><i class="fas fa-times"></i></button>
+            <h2 class="text-2xl font-extrabold mb-6 break-words">Announcement</h2>
+            <form onsubmit="saveGeneric(event, 'announcements')" class="space-y-5">
+                <input type="text" name="title" placeholder="Headline" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div><label class="text-xs font-bold text-gray-500 mb-1 block">Subject Filter</label><select name="subject" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required></select></div>
+                    <div><label class="text-xs font-bold text-gray-500 mb-1 block">Date Announced</label><input type="datetime-local" name="announcedAt" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all"></div>
+                </div>
+                <textarea name="body" placeholder="Message Details" required rows="4" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all custom-scrollbar"></textarea>
+                <textarea name="link" placeholder="Important Links (Optional - Paste multiple URLs separated by space or enter)" rows="2" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all custom-scrollbar"></textarea>
+                <div class="flex items-center gap-3 bg-red-50 dark:bg-red-900/10 p-4 rounded-xl border border-red-100 dark:border-red-900/30">
+                    <input type="checkbox" name="isUrgent" id="isUrgent" class="w-5 h-5 text-red-600 rounded cursor-pointer border-red-300 focus:ring-red-500"><label for="isUrgent" class="text-sm font-bold text-red-700 dark:text-red-400 cursor-pointer">Flag as Urgent Update</label>
+                </div>
+                <div class="pt-2 flex gap-3"><button type="button" onclick="closeModal('announcementModal')" class="flex-1 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-bold rounded-xl">Cancel</button><button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 transition-colors text-white font-bold py-3 rounded-xl shadow-lg shadow-brand-500/30">Save</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Link Modal -->
+    <div id="linkModal" class="hidden fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[60] items-center justify-center p-4 fade-in">
+        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 sm:p-8 w-full max-w-lg shadow-2xl relative border border-gray-100 dark:border-gray-800">
+            <button onclick="closeModal('linkModal')" class="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"><i class="fas fa-times"></i></button>
+            <h2 class="text-2xl font-extrabold mb-6 break-words">Resource Link</h2>
+            <form onsubmit="saveGeneric(event, 'links')" class="space-y-5">
+                <input type="text" name="title" placeholder="Resource Title" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                <select name="subject" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required></select>
+                <input type="url" name="url" placeholder="https://..." required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                <input type="text" name="icon" placeholder="FontAwesome Icon (e.g., fas fa-link)" value="fas fa-link" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                <textarea name="desc" placeholder="Brief description..." rows="2" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all custom-scrollbar"></textarea>
+                <div class="pt-2 flex gap-3"><button type="button" onclick="closeModal('linkModal')" class="flex-1 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-bold rounded-xl">Cancel</button><button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 transition-colors text-white font-bold py-3 rounded-xl shadow-lg shadow-brand-500/30">Save</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Class Schedule Modal -->
+    <div id="classModal" class="hidden fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[60] items-center justify-center p-4 fade-in">
+        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 sm:p-8 w-full max-w-lg shadow-2xl relative border border-gray-100 dark:border-gray-800">
+            <button onclick="closeModal('classModal')" class="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"><i class="fas fa-times"></i></button>
+            <h2 class="text-2xl font-extrabold mb-6 break-words">Class Schedule</h2>
+            <form onsubmit="saveGeneric(event, 'classes')" class="space-y-5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <select name="day" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required></select>
+                    <select name="subject" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required></select>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div><label class="text-xs font-bold text-gray-500 mb-1 block">Valid From (Optional)</label><input type="date" name="validFrom" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all"></div>
+                    <div><label class="text-xs font-bold text-gray-500 mb-1 block">Valid Until (Optional)</label><input type="date" name="validUntil" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all"></div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div><label class="text-xs font-bold text-gray-500 mb-1 block">Start Time</label><input type="time" name="startTime" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all"></div>
+                    <div><label class="text-xs font-bold text-gray-500 mb-1 block">End Time</label><input type="time" name="endTime" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all"></div>
+                </div>
+                <input type="text" name="room" placeholder="Room / Location" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                <input type="text" name="professor" placeholder="Professor" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                <div class="pt-2 flex gap-3"><button type="button" onclick="closeModal('classModal')" class="flex-1 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-bold rounded-xl">Cancel</button><button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 transition-colors text-white font-bold py-3 rounded-xl shadow-lg shadow-brand-500/30">Save</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Subject Setup Modal -->
+    <div id="subjectModal" class="hidden fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[60] items-center justify-center p-4 fade-in">
+        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 sm:p-8 w-full max-w-lg shadow-2xl relative border border-gray-100 dark:border-gray-800">
+            <button onclick="closeModal('subjectModal')" class="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"><i class="fas fa-times"></i></button>
+            <h2 class="text-2xl font-extrabold mb-6 break-words">Subject Registry</h2>
+            <form onsubmit="saveGeneric(event, 'subjectsList')" class="space-y-5">
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1 block">Designated Semester</label>
+                    <select name="semester" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required></select>
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1 block">Subject Name</label>
+                    <input type="text" name="name" placeholder="e.g. Surgery, Otorhinolaryngology" required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1 block">Professor Name (Optional)</label>
+                    <input type="text" name="professor" placeholder="e.g. Dr. Smith" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                </div>
+                <div class="pt-2 flex gap-3"><button type="button" onclick="closeModal('subjectModal')" class="flex-1 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-bold rounded-xl">Cancel</button><button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 transition-colors text-white font-bold py-3 rounded-xl shadow-lg shadow-brand-500/30">Save Subject</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- NEW: Trans Links Config Modal -->
+    <div id="transLinksModal" class="hidden fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[60] items-center justify-center p-4 fade-in">
+        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 sm:p-8 w-full max-w-lg shadow-2xl relative border border-gray-100 dark:border-gray-800">
+            <button onclick="closeModal('transLinksModal')" class="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"><i class="fas fa-times"></i></button>
+            <h2 class="text-2xl font-extrabold mb-6 break-words">Essential Trans Links</h2>
+            <form onsubmit="saveTransLinks(event)" class="space-y-5">
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1 block">Samplex Assignments URL</label>
+                    <input type="url" name="samplexAssignments" placeholder="https://..." class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1 block">Samplex Penalty Tracker URL</label>
+                    <input type="url" name="samplexPenalty" placeholder="https://..." class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1 block">Trans Tracker URL</label>
+                    <input type="url" name="transTracker" placeholder="https://..." class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                </div>
+                <div class="pt-2 flex gap-3"><button type="button" onclick="closeModal('transLinksModal')" class="flex-1 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-bold rounded-xl">Cancel</button><button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 transition-colors text-white font-bold py-3 rounded-xl shadow-lg shadow-brand-500/30">Save Links</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- NEW: Trans Topic Checklist Modal -->
+    <div id="transTopicModal" class="hidden fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[60] items-center justify-center p-4 fade-in">
+        <div class="bg-white dark:bg-surface-dark rounded-3xl p-6 sm:p-8 w-full max-w-lg shadow-2xl relative border border-gray-100 dark:border-gray-800">
+            <button onclick="closeModal('transTopicModal')" class="absolute top-5 right-5 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"><i class="fas fa-times"></i></button>
+            <h2 class="text-2xl font-extrabold mb-6 break-words">Add Trans Topic</h2>
+            <form onsubmit="saveGeneric(event, 'transTopics')" class="space-y-5">
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1 block">Subject</label>
+                    <select name="subject" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required></select>
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-500 mb-1 block">Trans Title / Topic Name</label>
+                    <input type="text" name="title" placeholder="e.g. Chapter 4: Anatomy of..." required class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="text-xs font-bold text-gray-500 mb-1 block">Year Level</label>
+                        <select name="year" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required>
+                            <option value="1st Year">1st Year</option>
+                            <option value="2nd Year">2nd Year</option>
+                            <option value="3rd Year">3rd Year</option>
+                            <option value="4th Year">4th Year</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-gray-500 mb-1 block">Shifting</label>
+                        <select name="shifting" class="w-full px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-900/50 outline-none font-medium focus:ring-2 focus:ring-brand-500 transition-all" required>
+                            <option value="1st Shifting">1st Shifting</option>
+                            <option value="2nd Shifting">2nd Shifting</option>
+                            <option value="3rd Shifting">3rd Shifting</option>
+                            <option value="4th Shifting">4th Shifting</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="pt-2 flex gap-3"><button type="button" onclick="closeModal('transTopicModal')" class="flex-1 py-3 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors font-bold rounded-xl">Cancel</button><button type="submit" class="flex-1 bg-brand-600 hover:bg-brand-700 transition-colors text-white font-bold py-3 rounded-xl shadow-lg shadow-brand-500/30">Add Topic</button></div>
+            </form>
+        </div>
+    </div>
+
+</body>
+</html>
